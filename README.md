@@ -2,6 +2,25 @@
 
 Standalone electronic ignition for a 3-cylinder two-stroke engine, built from three identical Arduino Mega 2560 boards — one per cylinder. Each board reads its own VR (pulse coil) sensor, cleans up the trigger signal internally, and fires a smart ignition coil at a fixed advance angle. No shared "cleaner" board and no cross-wiring between cylinders — every board is a complete, self-sufficient ignition channel.
 
+> **Where things stand (merged to master 2026-12):** the engine runs on the **stock CDI for spark**
+> and **Speeduino for fuel**. The custom MCU ignition is deferred (see "DECISION (2026-08-20)").
+> The only MCU board on the engine runs `efi_trigger/` to give Speeduino its 3 pulses/rev.
+
+### Which sketch is which
+
+| Folder | Role | Status |
+|---|---|---|
+| `efi_trigger/` | **What runs on the engine.** One Mega, D9 output, 3 pulses/rev into Speeduino (Basic Distributor, Semi-Sequential injection) | **In use** (2026-08-21: 405-3617 rpm, zero sync losses) |
+| `one_cyl_ignition_landmark/` | Landmark/PLL ignition decoder (v5) that solved VR sync at cranking | Bench-proven, parked while ignition stays on the stock CDI |
+| `one_cyl_ignition/`, `one_cyl_ignition_debug/` | Original time-blanking ignition decoder | Superseded: fails sync under the starter (2026-07-31) |
+| `pulse_simulator/`, `vr_logger/`, `opto_probe/` | Bench tools | Tools only |
+| `tools/` | Speeduino serial monitors, 3-board capture, degree wheel | Tools only |
+| `hardware/` | Carrier board notes | Reference |
+
+The status sections below are a running log, newest first. Sections further down
+(Firmware, Bench simulator, and so on) describe the original `one_cyl_ignition` design and are
+kept for history.
+
 ## Current status (2026-08-21) — **RUNNING. 30-second runs, 405-3617 rpm, throttle response.**
 
 Stock CDI on spark, Speeduino on fuel, one MCU board on `efi_trigger` supplying the EFI
@@ -748,7 +767,7 @@ If the ground fix doesn't fully resolve the noise, two sensor-hardware alternati
 
 ## Landmark decoder — recovering VR sync at cranking (experiment branch, 2026-07-31)
 
-Lives in `one_cyl_ignition_landmark/` on branch `experiment/longest-pulse-landmark` (not merged; master still holds the production firmware). This is the firmware answer to the starter-cranking failure documented above — an alternative to the Hall swap.
+Lives in `one_cyl_ignition_landmark/` (developed on branch `experiment/longest-pulse-landmark`, now merged to master; the original `one_cyl_ignition/` is kept alongside it). This is the firmware answer to the starter-cranking failure documented above — an alternative to the Hall swap.
 
 **The idea.** The production decoder fails at starter speed because its blank window (`lastPeriod/2`) is shorter than the conditioner's multi-edge burst, so a trailing burst edge leaks past and mis-syncs. But every revolution contains **one uniquely-large rising-to-rising interval** (~90 ms at ~370 rpm — the long-HIGH span, ~2.5× any other interval in the rev). Keying sync on that *shape* landmark instead of a time-blank gives one un-spoofable reference per rev. No dual-edge capture is needed: the single rising-edge interval already spans the long HIGH. Offline analysis of the `vr_logger` captures showed that landmark recurs at a stable ~370 rpm (period CV ~8 %), so a decoder locked to it would sync cleanly where the production decoder can't.
 
@@ -1562,7 +1581,9 @@ check from "Immediate next actions" above.
 
 ## Roadmap
 
-- **Finish the landmark-decoder path** (see "Landmark decoder" above, on branch `experiment/longest-pulse-landmark`): get the calibration strobe bright enough, set `AFTER_EDGE_DEG` from a timing-light/strobe reading, characterize at higher rpm, then port the v5 PLL into production `one_cyl_ignition.ino`. This is the current front-runner for making the existing VR hardware work at cranking, ahead of the Hall swap.
+_Mostly written before the 2026-08-20 decision to keep the stock CDI on spark. For the current next steps (CLT sensor, VE table, cooling), see "Current status" at the top._
+
+- **Finish the landmark-decoder path** (see "Landmark decoder" above, in `one_cyl_ignition_landmark/`; deferred while spark stays on the stock CDI): get the calibration strobe bright enough, set `AFTER_EDGE_DEG` from a timing-light/strobe reading, characterize at higher rpm, then port the v5 PLL into production `one_cyl_ignition.ino`. This is the current front-runner for making the existing VR hardware work at cranking, ahead of the Hall swap.
 - **~~Add Speeduino fuel-only EFI to get it started~~ — DONE 2026-08-02.** Trigger proven (D9 3-pulse/rev, zero sync losses), injection commanded on all 3 channels, all sensors + enrichment tables validated. See "EFI trigger output", "Sensor punch-list" and "Enrichment tables" above. Remaining: injector impedance check, relay for injector +12V, plumb fuel, attempt start.
 - ~~Verify the ground-loop fix~~ — superseded. The remaining cranking noise turned out to be an **untwisted sensor lead**, not a ground loop; see "ROOT CAUSE". Two channels now agree on rpm with zero impossible readings, so the Hall-swap fallback is no longer indicated.
 - **Confirm actual starter cranking rpm is reliably above ~50 rpm** (see "Known hardware limitation" above) — the single most important pre-fuel check given the current trigger angle, though this should be a very comfortable margin for any real starter.
